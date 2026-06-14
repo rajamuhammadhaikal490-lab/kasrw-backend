@@ -1,0 +1,131 @@
+---
+- name: Konfigurasi vm-database
+  hosts: database
+  become: true
+
+  vars:
+    ansible_user: vagrant
+    ansible_password: vagrant
+    db_name: kasrw
+    db_user: kasrw_user
+    db_password: "password123"
+    db_host: "192.168.56.10"
+
+  tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Install MySQL server
+      ansible.builtin.apt:
+        name: mysql-server
+        state: present
+
+    - name: Install python3-pymysql
+      ansible.builtin.apt:
+        name: python3-pymysql
+        state: present
+
+    - name: Pastikan MySQL berjalan
+      ansible.builtin.service:
+        name: mysql
+        state: started
+        enabled: true
+
+    - name: Buat database kasrw
+      community.mysql.mysql_db:
+        name: "{{ db_name }}"
+        state: present
+        login_unix_socket: /var/run/mysqld/mysqld.sock
+
+    - name: Buat user MySQL untuk backend
+      community.mysql.mysql_user:
+        name: "{{ db_user }}"
+        password: "{{ db_password }}"
+        priv: "{{ db_name }}.*:ALL"
+        host: "{{ db_host }}"
+        state: present
+        login_unix_socket: /var/run/mysqld/mysqld.sock
+
+    - name: Set bind-address agar bisa diakses dari vm-backend
+      ansible.builtin.lineinfile:
+        path: /etc/mysql/mysql.conf.d/mysqld.cnf
+        regexp: '^bind-address'
+        line: 'bind-address = 0.0.0.0'
+        backup: true
+
+    - name: Restart MySQL agar bind-address berlaku
+      ansible.builtin.service:
+        name: mysql
+        state: restarted
+
+
+- name: Konfigurasi vm-backend
+  hosts: backend
+  become: true
+
+  tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Install PHP dan ekstensi yang dibutuhkan
+      ansible.builtin.apt:
+        name:
+          - php8.1
+          - php8.1-cli
+          - php8.1-mysql
+          - php8.1-mbstring
+          - php8.1-xml
+          - php8.1-curl
+          - php8.1-zip
+          - unzip
+          - curl
+          - mysql-client
+        state: present
+
+    - name: Install Composer
+      ansible.builtin.shell: |
+        curl -sS https://getcomposer.org/installer | php
+        mv composer.phar /usr/local/bin/composer
+        chmod +x /usr/local/bin/composer
+      args:
+        creates: /usr/local/bin/composer
+
+
+- name: Konfigurasi vm-frontend
+  hosts: frontend
+  become: true
+
+  tasks:
+    - name: Update apt cache
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Install Nginx
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+
+    - name: Pastikan Nginx berjalan
+      ansible.builtin.service:
+        name: nginx
+        state: started
+        enabled: true
+
+    - name: Buat halaman HTML Aplikasi Kas RW
+      ansible.builtin.copy:
+        dest: /var/www/html/index.html
+        content: |
+          <!DOCTYPE html>
+          <html lang="id">
+          <head>
+            <meta charset="UTF-8">
+            <title>Aplikasi Kas RW</title>
+          </head>
+          <body>
+            <h1>Aplikasi Pencatatan Kas RW</h1>
+            <p>Frontend berhasil dideploy via Ansible.</p>
+          </body>
+          </html>
+        mode: '0644'
